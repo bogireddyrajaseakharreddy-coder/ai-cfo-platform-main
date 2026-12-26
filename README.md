@@ -69,6 +69,13 @@ database_name=ai_cfo
 database_user=ai_cfo
 database_password=ai_cfo
 gemini_api_key=not-used-yet
+jwt_secret_key=
+```
+
+Fill in `jwt_secret_key` with your own random value. The API will not start without one:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 Start the API:
@@ -92,10 +99,11 @@ This is a development build. Do not use it with real financial data.
 
 ## Next steps
 
-1. Fix vendor creation and add the journal entry endpoint
-2. Connect invoices, payments and the dashboard
-3. Connect the assistant, with access limited to the user's own organisation
-4. Add automated tests
+1. Require login on every endpoint, and limit each user to their own organisation
+2. Fix vendor creation and add the journal entry endpoint
+3. Connect invoices, payments and the dashboard
+4. Connect the assistant
+5. Add automated tests
 
 Ideas for later, such as document upload and forecasting, are shown in the [design mockups](docs/mockups/).
 

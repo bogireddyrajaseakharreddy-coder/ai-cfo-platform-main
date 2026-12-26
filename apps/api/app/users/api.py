@@ -21,7 +21,7 @@ def create_user(user: UserCreate, db: Session = Depends(get_db)):
     return create_new_user(db, user.email, user.full_name, user.password)
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def get_me(
     current_user: User = Depends(get_current_user),
 ):

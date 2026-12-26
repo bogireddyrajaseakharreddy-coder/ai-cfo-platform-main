@@ -23,6 +23,7 @@ services:
       database_name: ai_cfo
       database_user: ai_cfo
       database_password: ai_cfo
+      jwt_secret_key: ${JWT_SECRET_KEY:-}
       gemini_api_key: ${GEMINI_API_KEY:-demo-key}
       gemini_model: gemini-2.5-flash
     depends_on:

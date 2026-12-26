@@ -1,3 +1,4 @@
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,9 @@ class Settings(BaseSettings):
     database_name: str
     database_user: str
     database_password: str
+
+    # Signs login tokens. No default, so the API will not start without one.
+    jwt_secret_key: SecretStr = Field(min_length=32)
 
     gemini_api_key: str
     gemini_model: str = "gemini-2.5-flash"

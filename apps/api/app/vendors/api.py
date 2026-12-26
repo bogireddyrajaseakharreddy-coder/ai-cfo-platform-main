@@ -10,6 +10,7 @@ from app.vendors.service import (
 )
 
 from app.auth.dependency import get_current_user
+from app.users.schema import UserResponse
 from app.users.model import User
 
 router = APIRouter(prefix="/vendors", tags=["Vendors"])
@@ -21,7 +22,7 @@ def create_vendor(vendor: VendorCreate, db: Session = Depends(get_db)):
     return create_new_vendor(db, vendor.organization_id, vendor.name, vendor.email, vendor.phone, vendor.address, vendor.gst_number)
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def get_me(
     current_user: User = Depends(get_current_user),
 ):

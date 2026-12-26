@@ -3,7 +3,8 @@ from datetime import UTC, datetime, timedelta
 from jose import jwt
 from passlib.context import CryptContext
 
-SECRET_KEY = "CHANGE_THIS_TO_A_LONG_RANDOM_SECRET"
+from app.core.config import settings
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
@@ -31,12 +32,12 @@ def create_access_token(subject: str) -> str:
         "exp": expire,
     }
 
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(payload, settings.jwt_secret_key.get_secret_value(), algorithm=ALGORITHM)
 
 
 def decode_access_token(token: str):
     return jwt.decode(
         token,
-        SECRET_KEY,
+        settings.jwt_secret_key.get_secret_value(),
         algorithms=[ALGORITHM],
     )

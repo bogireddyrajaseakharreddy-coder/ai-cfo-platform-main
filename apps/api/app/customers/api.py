@@ -10,6 +10,7 @@ from app.customers.service import (
 )
 
 from app.auth.dependency import get_current_user
+from app.users.schema import UserResponse
 from app.users.model import User
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
@@ -21,7 +22,7 @@ def create_customer(customer: CustomerCreate, db: Session = Depends(get_db)):
     return create_new_customer(db, customer.organization_id, customer.name, customer.email, customer.phone, customer.address)
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def get_me(
     current_user: User = Depends(get_current_user),
 ):
