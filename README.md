@@ -10,7 +10,8 @@ The accounting base comes first. The AI assistant is started but not connected y
 |---|---|
 | Sign-up and login | Working, with hashed passwords and JWT tokens |
 | Organisations | Working. A new organisation gets a default chart of accounts. |
-| Accounts and customers | Create and list work in the API |
+| Accounts | The default chart of accounts can be listed |
+| Customers | Create and list work in the API |
 | Vendors | List works. Create returns an error and needs a fix. |
 | Journal entries | The service checks that debits equal credits. The create endpoint is still to be added. |
 | Invoices and payments | Tables and code exist, but they are not connected to the app |
