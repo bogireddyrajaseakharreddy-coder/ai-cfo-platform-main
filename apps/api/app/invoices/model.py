@@ -1,17 +1,18 @@
 from datetime import date
 from decimal import Decimal
-import enum
 
-from sqlalchemy import Date, ForeignKey, Numeric, String, UniqueConstraint,Enum
+from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.enums import InvoiceStatus
 from app.models.base import Base
 from app.models.mixins import (
     AuditMixin,
     OrganizationMixin,
     TimestampMixin,
 )
-from app.common.enums import InvoiceStatus
+
+
 class Invoice(Base,
     TimestampMixin,
     AuditMixin,
@@ -91,7 +92,7 @@ class Invoice(Base,
         nullable=True,
     )
 
-    items: Mapped[list["InvoiceItem"]] = relationship(
+    items: Mapped[list[InvoiceItem]] = relationship(
         back_populates="invoice",
         cascade="all, delete-orphan",
     )
@@ -151,7 +152,7 @@ class InvoiceItem(Base):
         nullable=False,
     )
 
-    invoice: Mapped["Invoice"] = relationship(
+    invoice: Mapped[Invoice] = relationship(
         back_populates="items",
     )
 

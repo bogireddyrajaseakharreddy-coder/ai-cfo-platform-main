@@ -1,41 +1,37 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
+from app.accounts.api import router as accounts
+from app.agents.api import router as assistant
+from app.auth.access import Db
+from app.auth.api import router as auth
 from app.core.config import settings
-from app.repositories.health_repository import get_db_version
-from app.users.api import router as users_router
-from app.auth.api import router as auth_router
-from app.organizations.api import router as organizations_router
-from app.accounts.api import router as accounts_router
-from app.customers.api import router as customers_router
-from app.vendors.api import router as vendors_router
-from app.journal_entries.api import router as journal_entries_router
+from app.customers.api import router as customers
+from app.dashboard.api import router as dashboard
+from app.invoices.api import router as invoices
+from app.journal_entries.api import router as journal_entries
+from app.organizations.api import router as organizations
+from app.payments.api import router as payments
+from app.users.api import router as users
+from app.vendors.api import router as vendors
 
-app = FastAPI(
-    title=settings.app_name,
-    version=settings.app_version,
-)
+app = FastAPI(title=settings.app_name, version=settings.app_version)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[settings.web_origin],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-app.include_router(users_router)
-app.include_router(auth_router)
-app.include_router(organizations_router)
-app.include_router(accounts_router)
-app.include_router(customers_router)
-app.include_router(vendors_router)
-app.include_router(journal_entries_router)
+for router in (
+    auth, users, organizations, dashboard, customers, vendors, invoices, payments, accounts, journal_entries, assistant
+):
+    app.include_router(router)
 
 
-@app.get("/")
-async def root():
-    return {
-        "application": settings.app_name,
-        "database": get_db_version(),
-    }
+@app.get("/health", tags=["Health"])
+def health(db: Db):
+    db.execute(text("select 1"))
+    return {"status": "ok"}

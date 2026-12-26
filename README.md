@@ -1,111 +1,79 @@
 # AI CFO Platform
 
-A finance app for small businesses, in development. The aim is to keep the books in one place and let an owner ask plain questions about them, such as "How much are we owed?"
+[![CI](https://github.com/bogireddyrajaseakharreddy-coder/ai-cfo-platform-main/actions/workflows/ci.yml/badge.svg)](https://github.com/bogireddyrajaseakharreddy-coder/ai-cfo-platform-main/actions/workflows/ci.yml)
 
-The accounting base comes first. The AI assistant is started but not connected yet.
+A finance app for small businesses. It keeps customers, invoices, payments and the books in one place, and has an assistant for plain questions such as "How much are we owed?"
 
-## Where it is now
+This is a portfolio prototype. Do not use it with real financial data.
 
-| Area | Status |
+![Dashboard with cash, sales, payments received, money owed and overdue, above a list of unpaid invoices](docs/screenshots/dashboard.png)
+
+## What it does
+
+- **Invoices:** draft, issue, take full or part payments, and cancel. The API works out every total.
+- **Books that balance:** issuing an invoice or taking a payment adds the double entry by itself. An entry where debits and credits differ is refused.
+- **Nothing is erased:** a mistake is corrected with a reversing entry, so the history stays complete.
+- **Separate businesses:** each organisation's records are visible only to its members, and a viewer can read but not change them.
+- **Assistant:** answers from the organisation's own figures. It can read three reports and cannot change anything.
+
+| Invoices | Journal |
 |---|---|
-| Sign-up and login | Working, with hashed passwords and JWT tokens |
-| Organisations | Working. A new organisation gets a default chart of accounts. |
-| Accounts | The default chart of accounts can be listed |
-| Customers | Create and list work in the API |
-| Vendors | List works. Create returns an error and needs a fix. |
-| Journal entries | The service checks that debits equal credits. The create endpoint is still to be added. |
-| Invoices and payments | Tables and code exist, but they are not connected to the app |
-| Dashboard figures | Code exists, but it is not connected to the app |
-| AI assistant | A LangGraph router with accountant, CFO and auditor agents is written for Gemini. It is not connected to the app. |
-| Web app | Builds. It has a login page, a dashboard and a page for each module. |
-| Automated tests | None yet |
-
-Last checked on 26 December 2026.
-
-## How the assistant is designed
-
-```mermaid
-%%{init: {"theme":"neutral"}}%%
-flowchart TD
-    Q[Question] --> S[Supervisor picks one agent]
-    S --> A[Accountant]
-    S --> C[CFO]
-    S --> U[Auditor]
-    A --> T[Fixed set of database functions]
-    C --> T
-    U --> T
-    T --> R[Model explains the result in plain words]
-```
-
-The model chooses from a fixed set of functions, such as revenue, unpaid invoices or total payments. It does not write SQL.
-
-## Built with
-
-| Layer | Technology |
-|---|---|
-| Web | Next.js 14, React, TypeScript |
-| API | FastAPI, SQLAlchemy, Alembic, Pydantic |
-| Database | PostgreSQL 17 |
-| AI | LangGraph, Google Gemini |
+| ![Invoice list with draft, partially paid and overdue invoices](docs/screenshots/invoices.png) | ![Journal with the debit and credit lines for each invoice and payment](docs/screenshots/journal.png) |
 
 ## Run it
 
-You need Python 3.14, [uv](https://docs.astral.sh/uv/), Node.js 20 and Docker.
+With [Docker](https://www.docker.com/products/docker-desktop/) installed:
 
 ```bash
 git clone https://github.com/bogireddyrajaseakharreddy-coder/ai-cfo-platform-main.git
 cd ai-cfo-platform-main
-
-docker compose up -d postgres
-uv sync --all-packages
+echo "JWT_SECRET_KEY=$(openssl rand -hex 32)" > .env
+docker compose up --build
 ```
 
-Create `apps/api/.env`. These are the local development values from `docker-compose.yml`:
+Open http://localhost:3000 and create an account.
 
-```
-database_host=localhost
-database_port=5432
-database_name=ai_cfo
-database_user=ai_cfo
-database_password=ai_cfo
-gemini_api_key=not-used-yet
-jwt_secret_key=
-```
+To turn on the assistant, add `GEMINI_API_KEY=your-key` to `.env` and start the app again. The figures behind each answer are then sent to Google Gemini. Never commit `.env`.
 
-Fill in `jwt_secret_key` with your own random value. The API will not start without one:
+## How it works
 
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Start the API:
-
-```bash
-cd apps/api
-uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+```mermaid
+%%{init: {"theme":"neutral"}}%%
+flowchart TD
+    W[Web app: Next.js] --> A[API: FastAPI]
+    A --> C[Check login and organisation]
+    C --> R[Invoices, payments and other records]
+    R --> L[Ledger]
+    C --> S[Assistant: LangGraph]
+    S --> T[Three read-only reports]
+    R --> D[(PostgreSQL)]
+    L --> D
+    T --> D
 ```
 
-In a second terminal, start the web app from the project folder:
+Some choices worth knowing:
 
-```bash
-npm ci
-NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
-```
+- **One access check.** Every data endpoint uses the same class, and a test tries each one without a login. A record from another organisation looks the same as one that does not exist.
+- **No double payments.** The invoice row is locked while a payment is saved, so two payments cannot use the same balance.
+- **The model never picks the organisation.** It chooses a report by name. The organisation comes from the signed-in request.
 
-Open http://localhost:3000 for the app, or http://localhost:8000/docs for the API.
+## Tests
 
-This is a development build. Do not use it with real financial data.
+51 API tests run on GitHub after every push, against a real PostgreSQL database. They cover access between organisations, rounding, part payments, cancellations and the ledger. A second job builds the Docker images, starts the whole app and signs up through it.
 
-## Next steps
+To run them yourself you need Python 3.14, [uv](https://docs.astral.sh/uv/) and a database whose name ends in `_test`. The settings are in [ci.yml](.github/workflows/ci.yml).
 
-1. Require login on every endpoint, and limit each user to their own organisation
-2. Fix vendor creation and add the journal entry endpoint
-3. Connect invoices, payments and the dashboard
-4. Connect the assistant
-5. Add automated tests
+## Not done yet
 
-Ideas for later, such as document upload and forecasting, are shown in the [design mockups](docs/mockups/).
+- The assistant is tested with a stand-in model, not with Gemini itself
+- Vendor bills and expenses
+- Inviting other people to an organisation
+- Password reset, and limits on repeated login attempts
+- A currency setting. Amounts are shown without a symbol.
+
+## Built with
+
+Next.js 15, React 19, TypeScript, FastAPI, SQLAlchemy, Alembic, PostgreSQL 17, LangGraph and Docker.
 
 ## Author
 

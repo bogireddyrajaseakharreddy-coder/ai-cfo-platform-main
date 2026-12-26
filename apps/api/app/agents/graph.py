@@ -1,66 +1,37 @@
-from langgraph.graph import StateGraph, END
+import json
 
+from langgraph.graph import END, START, StateGraph
+
+from app.agents.prompts import ANSWER, CHOOSE_TOOL, ROLES, SUPERVISOR
 from app.agents.state import AgentState
-from app.agents.supervisor import SupervisorAgent
-from app.agents.nodes.accountant import AccountantAgent
-from app.agents.nodes.cfo import CFOAgent
-from app.agents.nodes.auditor import AuditorAgent
+from app.agents.tools import TOOLS
 
 
-supervisor = SupervisorAgent()
-accountant = AccountantAgent()
-cfo = CFOAgent()
-auditor = AuditorAgent()
+def pick(reply: str, options, default: str) -> str:
+    """Accept only a known name. Anything else the model says becomes the default."""
+    return next((name for name in options if name.lower() in reply.lower()), default)
 
 
-def route(state: AgentState):
-    return supervisor.route(state["message"])
+def supervisor(state: AgentState) -> AgentState:
+    return {"role": pick(state["model"].ask(SUPERVISOR, state["question"]), ROLES, "CFO")}
 
 
-def accountant_node(state: AgentState):
-    result = accountant.run(
-        state["message"],
-        state["organization_id"],
-        db=state.get("db"),
-    )
-    return {"response": result}
+def choose_tool(state: AgentState) -> AgentState:
+    return {"tool": pick(state["model"].ask(CHOOSE_TOOL, state["question"]), TOOLS, "business_summary")}
 
 
-def cfo_node(state: AgentState):
-    result = cfo.run(
-        state["message"],
-        state["organization_id"],
-        db=state.get("db"),
-    )
-    return {"response": result}
+def answer(state: AgentState) -> AgentState:
+    data = TOOLS[state["tool"]](state["db"], state["organization_id"])
+    message = f"QUESTION:\n{state['question']}\n\nDATA ({state['tool']}):\n{json.dumps(data)}"
+    return {"answer": state["model"].ask(f"{ROLES[state['role']]}\n{ANSWER}", message)}
 
 
-def auditor_node(state: AgentState):
-    result = auditor.run(
-        state["message"],
-        state["organization_id"],
-        db=state.get("db"),
-    )
-    return {"response": result}
-
-
-graph = StateGraph(AgentState)
-
-graph.add_node("accountant", accountant_node)
-graph.add_node("cfo", cfo_node)
-graph.add_node("auditor", auditor_node)
-
-graph.set_conditional_entry_point(
-    route,
-    {
-        "ACCOUNTANT": "accountant",
-        "CFO": "cfo",
-        "AUDITOR": "auditor",
-    },
-)
-
-graph.add_edge("accountant", END)
-graph.add_edge("cfo", END)
-graph.add_edge("auditor", END)
-
-app_graph = graph.compile()
+_graph = StateGraph(AgentState)
+_graph.add_node("supervisor", supervisor)
+_graph.add_node("choose_tool", choose_tool)
+_graph.add_node("write_answer", answer)
+_graph.add_edge(START, "supervisor")
+_graph.add_edge("supervisor", "choose_tool")
+_graph.add_edge("choose_tool", "write_answer")
+_graph.add_edge("write_answer", END)
+assistant = _graph.compile()

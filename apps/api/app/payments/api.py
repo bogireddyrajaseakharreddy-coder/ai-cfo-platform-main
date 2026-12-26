@@ -1,104 +1,33 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from app.db.session import get_db
+from app.auth.access import Access
+from app.invoices.model import Invoice
+from app.payments.model import Payment
+from app.payments.schema import PaymentCreate, PaymentResponse
+from app.payments.service import cancel, create, list_payments
 
-from app.payments.schema import (
-    PaymentCreate,
-    PaymentUpdate,
-    PaymentResponse,
-)
-
-from app.payments.service import (
-    create,
-    get,
-    list_all,
-    update,
-    delete,
-)
-
-router = APIRouter(
-    prefix="/payments",
-    tags=["Payments"],
-)
+router = APIRouter(prefix="/payments", tags=["Payments"])
 
 
-@router.post(
-    "",
-    response_model=PaymentResponse,
-)
-def create_payment(
-    request: PaymentCreate,
-    db: Session = Depends(get_db),
-):
-    return create(
-        db,
-        request,
-    )
+@router.post("", response_model=PaymentResponse, status_code=201)
+def create_payment(request: PaymentCreate, access: Access):
+    invoice = access.record(Invoice, request.invoice_id, "Invoice", write=True, lock=True)
+    return create(access.db, invoice, request, access.user.id)
 
 
-@router.get(
-    "",
-    response_model=list[PaymentResponse],
-)
-def get_payments(
-    db: Session = Depends(get_db),
-):
-    return list_all(
-        db,
-    )
+@router.get("", response_model=list[PaymentResponse])
+def get_payments(organization_id: int, access: Access):
+    access.organization(organization_id)
+    return list_payments(access.db, organization_id)
 
 
-@router.get(
-    "/{payment_id}",
-    response_model=PaymentResponse,
-)
-def get_payment(
-    payment_id: int,
-    db: Session = Depends(get_db),
-):
-    payment = get(
-        db,
-        payment_id,
-    )
-
-    if payment is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Payment not found",
-        )
-
-    return payment
+@router.get("/{payment_id}", response_model=PaymentResponse)
+def get_payment(payment_id: int, access: Access):
+    return access.record(Payment, payment_id, "Payment")
 
 
-@router.put(
-    "/{payment_id}",
-    response_model=PaymentResponse,
-)
-def update_payment(
-    payment_id: int,
-    request: PaymentUpdate,
-    db: Session = Depends(get_db),
-):
-    return update(
-        db,
-        payment_id,
-        request,
-    )
-
-
-@router.delete(
-    "/{payment_id}",
-)
-def delete_payment(
-    payment_id: int,
-    db: Session = Depends(get_db),
-):
-    delete(
-        db,
-        payment_id,
-    )
-
-    return {
-        "message": "Payment deleted successfully",
-    }
+@router.post("/{payment_id}/cancel", response_model=PaymentResponse)
+def cancel_payment(payment_id: int, access: Access):
+    payment = access.record(Payment, payment_id, "Payment", write=True)
+    invoice = access.record(Invoice, payment.invoice_id, "Invoice", write=True, lock=True)
+    return cancel(access.db, invoice, payment, access.user.id)

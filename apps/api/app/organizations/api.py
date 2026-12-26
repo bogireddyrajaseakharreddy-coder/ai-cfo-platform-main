@@ -1,71 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from app.auth.dependency import get_current_user
-from app.db.session import get_db
-from app.organizations.schema import (
-    OrganizationCreate,
-    OrganizationResponse,
-)
-from app.organizations.service import (
-    create,
-    get_by_id,
-    list_all,
-)
+from app.auth.access import Access, CurrentUser, Db
+from app.organizations.model import Organization
+from app.organizations.schema import OrganizationCreate, OrganizationResponse
+from app.organizations.service import create, list_for_user
 
-router = APIRouter(
-    prefix="/organizations",
-    tags=["Organizations"],
-)
+router = APIRouter(prefix="/organizations", tags=["Organisations"])
 
 
-@router.post(
-    "",
-    response_model=OrganizationResponse,
-)
-def create_org(
-    request: OrganizationCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    return create(
-        db=db,
-        name=request.name,
-        user_id=current_user.id,
-    )
+@router.post("", response_model=OrganizationResponse, status_code=201)
+def create_organization(request: OrganizationCreate, db: Db, user: CurrentUser):
+    return create(db, request.name, user.id)
 
 
-@router.get(
-    "",
-    response_model=list[OrganizationResponse],
-)
-def get_orgs(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    return list_all(
-        db=db,
-        user_id=current_user.id,
-    )
+@router.get("", response_model=list[OrganizationResponse])
+def list_organizations(db: Db, user: CurrentUser):
+    return list_for_user(db, user.id)
 
 
-@router.get(
-    "/{organization_id}",
-    response_model=OrganizationResponse,
-)
-def get_org(
-    organization_id: int,
-    db: Session = Depends(get_db),
-):
-    organization = get_by_id(
-        db,
-        organization_id,
-    )
-
-    if organization is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Organization not found",
-        )
-
-    return organization
+@router.get("/{organization_id}", response_model=OrganizationResponse)
+def get_organization(organization_id: int, access: Access):
+    return access.db.get(Organization, access.organization(organization_id))

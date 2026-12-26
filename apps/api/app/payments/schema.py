@@ -3,79 +3,33 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.payments.model import (
-    PaymentMethod,
-    PaymentStatus,
-)
+from app.core.enums import PaymentMethod, PaymentStatus
 
 
 class PaymentCreate(BaseModel):
-    organization_id: int
+    """The organisation and customer come from the invoice."""
 
-    customer_id: int
+    model_config = ConfigDict(str_strip_whitespace=True)
 
-    invoice_id: int | None = None
-
-    payment_number: str = Field(
-        max_length=50,
-    )
-
+    invoice_id: int
     payment_date: date
-
-    amount: Decimal = Field(
-        gt=0,
-    )
-
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
     payment_method: PaymentMethod
-
-    reference: str | None = None
-
-    notes: str | None = None
-
-
-class PaymentUpdate(BaseModel):
-    payment_date: date
-
-    amount: Decimal = Field(
-        gt=0,
-    )
-
-    payment_method: PaymentMethod
-
-    reference: str | None = None
-
-    notes: str | None = None
-
-    status: PaymentStatus
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=500)
 
 
 class PaymentResponse(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
-
     organization_id: int
-
     customer_id: int
-
     invoice_id: int | None
-
     payment_number: str
-
     payment_date: date
-
     amount: Decimal
-
     payment_method: PaymentMethod
-
     reference: str | None
-
     notes: str | None
-
     status: PaymentStatus
-
-    created_by: int | None
-
-    updated_by: int | None

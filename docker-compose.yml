@@ -1,49 +1,54 @@
+# For trying the app on your own computer. The ports are open to this machine only.
 services:
   postgres:
     image: postgres:17
-    container_name: ai-cfo-postgres
     environment:
       POSTGRES_DB: ai_cfo
       POSTGRES_USER: ai_cfo
       POSTGRES_PASSWORD: ai_cfo
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_cfo -d ai_cfo"]
+      interval: 3s
+      retries: 20
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
-    container_name: ai-cfo-api
+      context: .
+      dockerfile: apps/api/Dockerfile
     environment:
       database_host: postgres
       database_port: 5432
       database_name: ai_cfo
       database_user: ai_cfo
       database_password: ai_cfo
+      # Your own random value of at least 32 characters. See the README.
       jwt_secret_key: ${JWT_SECRET_KEY:-}
-      gemini_api_key: ${GEMINI_API_KEY:-demo-key}
-      gemini_model: gemini-2.5-flash
+      gemini_api_key: ${GEMINI_API_KEY:-}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     ports:
-      - "8000:8000"
-    restart: unless-stopped
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 20
 
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: ai-cfo-web
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+    build: .
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
-      - "3000:3000"
-    restart: unless-stopped
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO/dev/null", "http://127.0.0.1:3000/"]
+      interval: 5s
+      retries: 20
 
 volumes:
   postgres_data:

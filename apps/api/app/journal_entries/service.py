@@ -1,175 +1,118 @@
+"""The ledger. Entries are never edited or deleted: a mistake is reversed."""
+from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
-from app.accounts.repository import get_by_id as get_account_by_id
-
-from app.journal_entries.model import (
-    JournalEntry,
-    JournalEntryLine,
-)
-
-from app.journal_entries.repository import (
-    create as repository_create,
-    delete as repository_delete,
-    get_by_id,
-    list_all as repository_list_all,
-    update as repository_update,
-)
-
-from app.journal_entries.schema import (
-    JournalEntryCreate,
-    JournalEntryUpdate,
-)
+from app.accounts.model import Account
+from app.accounts.service import by_code
+from app.journal_entries.model import JournalEntry, JournalEntryLine
+from app.journal_entries.schema import JournalEntryCreate
 
 
-def create(
+def create_manual(db: Session, request: JournalEntryCreate, user_id: int) -> JournalEntry:
+    wanted = {line.account_id for line in request.lines}
+    found = set(
+        db.scalars(
+            select(Account.id).where(
+                Account.organization_id == request.organization_id, Account.id.in_(wanted), Account.is_active
+            )
+        )
+    )
+    if wanted != found:
+        raise HTTPException(404, "Account not found")
+    entry = JournalEntry(
+        **request.model_dump(exclude={"lines"}),
+        created_by=user_id,
+        lines=[JournalEntryLine(**line.model_dump()) for line in request.lines],
+    )
+    db.add(entry)
+    db.commit()
+    return entry
+
+
+def post(
     db: Session,
-    request: JournalEntryCreate,
-):
-    total_debit = Decimal("0.00")
-    total_credit = Decimal("0.00")
+    *,
+    organization_id: int,
+    user_id: int,
+    entry_date: date,
+    source: str,
+    reference: str,
+    description: str,
+    lines: list[tuple[str, Decimal, Decimal]],
+) -> None:
+    """Add an entry for an invoice or payment. Lines are (account code, debit, credit).
 
-    journal = JournalEntry(
-        organization_id=request.organization_id,
-        entry_date=request.entry_date,
-        reference=request.reference,
-        description=request.description,
-        status="posted",
+    The caller commits, so the entry and the invoice or payment save together.
+    """
+    lines = [line for line in lines if line[1] or line[2]]
+    if sum(line[1] for line in lines) != sum(line[2] for line in lines):
+        raise RuntimeError(f"Unbalanced entry for {source}")
+    db.add(
+        JournalEntry(
+            organization_id=organization_id,
+            entry_date=entry_date,
+            source=source,
+            reference=reference,
+            description=description,
+            created_by=user_id,
+            lines=[
+                JournalEntryLine(account_id=by_code(db, organization_id, code).id, debit=debit, credit=credit)
+                for code, debit, credit in lines
+            ],
+        )
     )
 
-    for line in request.lines:
-        account = get_account_by_id(
-            db,
-            line.account_id,
-        )
 
-        if account is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Account {line.account_id} not found",
-            )
-
-        total_debit += line.debit
-        total_credit += line.credit
-
-        journal.lines.append(
+def add_reversal(db: Session, entry: JournalEntry, user_id: int) -> JournalEntry:
+    reversal = JournalEntry(
+        organization_id=entry.organization_id,
+        entry_date=max(date.today(), entry.entry_date),
+        source=f"reversal:{entry.id}",
+        reference=entry.reference,
+        description=f"Reversal of entry {entry.id}",
+        created_by=user_id,
+        lines=[
             JournalEntryLine(
-                account_id=line.account_id,
-                description=line.description,
-                debit=line.debit,
-                credit=line.credit,
+                account_id=line.account_id, description=line.description, debit=line.credit, credit=line.debit
             )
-        )
-
-    if total_debit != total_credit:
-        raise HTTPException(
-            status_code=400,
-            detail="Debit and Credit must be equal",
-        )
-
-    return repository_create(
-        db,
-        journal,
+            for line in entry.lines
+        ],
     )
+    db.add(reversal)
+    return reversal
 
 
-def get(
-    db: Session,
-    journal_entry_id: int,
-):
-    return get_by_id(
-        db,
-        journal_entry_id,
+def reverse_source(db: Session, organization_id: int, source: str, user_id: int) -> None:
+    entry = db.scalar(
+        select(JournalEntry).where(JournalEntry.organization_id == organization_id, JournalEntry.source == source)
     )
+    if entry is not None:
+        add_reversal(db, entry, user_id)
 
 
-def list_all(
-    db: Session,
-):
-    return repository_list_all(
-        db,
-    )
+def reverse_manual(db: Session, entry: JournalEntry, user_id: int) -> JournalEntry:
+    if entry.source != "manual":
+        raise HTTPException(409, "Cancel the invoice or payment instead")
+    reversal = add_reversal(db, entry, user_id)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This entry is already reversed") from None
+    return reversal
 
 
-def update(
-    db: Session,
-    journal_entry_id: int,
-    request: JournalEntryUpdate,
-):
-    journal = get_by_id(
-        db,
-        journal_entry_id,
-    )
-
-    if journal is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Journal Entry not found",
+def list_entries(db: Session, organization_id: int) -> list[JournalEntry]:
+    return list(
+        db.scalars(
+            select(JournalEntry)
+            .options(selectinload(JournalEntry.lines))
+            .where(JournalEntry.organization_id == organization_id)
+            .order_by(JournalEntry.entry_date.desc(), JournalEntry.id.desc())
         )
-
-    journal.entry_date = request.entry_date
-    journal.reference = request.reference
-    journal.description = request.description
-
-    journal.lines.clear()
-
-    total_debit = Decimal("0.00")
-    total_credit = Decimal("0.00")
-
-    for line in request.lines:
-        account = get_account_by_id(
-            db,
-            line.account_id,
-        )
-
-        if account is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Account {line.account_id} not found",
-            )
-
-        total_debit += line.debit
-        total_credit += line.credit
-
-        journal.lines.append(
-            JournalEntryLine(
-                account_id=line.account_id,
-                description=line.description,
-                debit=line.debit,
-                credit=line.credit,
-            )
-        )
-
-    if total_debit != total_credit:
-        raise HTTPException(
-            status_code=400,
-            detail="Debit and Credit must be equal",
-        )
-
-    return repository_update(
-        db,
-        journal,
-    )
-
-
-def delete(
-    db: Session,
-    journal_entry_id: int,
-):
-    journal = get_by_id(
-        db,
-        journal_entry_id,
-    )
-
-    if journal is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Journal Entry not found",
-        )
-
-    repository_delete(
-        db,
-        journal,
     )

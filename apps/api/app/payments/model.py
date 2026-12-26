@@ -1,32 +1,16 @@
 from datetime import date
 from decimal import Decimal
-import enum
 
-from sqlalchemy import Date, Enum, ForeignKey, Numeric, String
+from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.enums import PaymentMethod, PaymentStatus
 from app.models.base import Base
 from app.models.mixins import (
     AuditMixin,
     OrganizationMixin,
     TimestampMixin,
 )
-
-
-class PaymentMethod(str, enum.Enum):
-    CASH = "cash"
-    BANK_TRANSFER = "bank_transfer"
-    CHEQUE = "cheque"
-    CREDIT_CARD = "credit_card"
-    UPI = "upi"
-    WALLET = "wallet"
-    OTHER = "other"
-
-
-class PaymentStatus(str, enum.Enum):
-    PENDING = "pending"
-    COMPLETED = "completed"
-    CANCELLED = "cancelled"
 
 
 class Payment(
@@ -36,6 +20,7 @@ class Payment(
     OrganizationMixin,
 ):
     __tablename__ = "payments"
+    __table_args__ = (UniqueConstraint("organization_id", "payment_number", name="uq_payment_number_per_org"),)
 
     id: Mapped[int] = mapped_column(
         primary_key=True,
@@ -56,7 +41,6 @@ class Payment(
 
     payment_number: Mapped[str] = mapped_column(
         String(50),
-        unique=True,
         index=True,
         nullable=False,
     )

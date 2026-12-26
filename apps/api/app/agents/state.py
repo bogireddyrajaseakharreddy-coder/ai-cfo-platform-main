@@ -1,21 +1,11 @@
-from typing import TypedDict, Optional, Any
+from typing import Any, TypedDict
 
 
-class AgentState(TypedDict):
-    # user input
-    message: str
-
-    # routing
-    next_agent: Optional[str]
-
-    # conversation context
-    response: Optional[str]
-
-    # tool execution
-    tool_name: Optional[str]
-    tool_args: Optional[dict]
-    tool_result: Optional[Any]
-
-    # metadata
+class AgentState(TypedDict, total=False):
+    question: str
     organization_id: int
-    user_id: int
+    db: Any
+    model: Any
+    role: str
+    tool: str
+    answer: str

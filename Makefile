@@ -1,28 +1,16 @@
-.PHONY: api migrate revision upgrade downgrade test format lint docker-up docker-down
+.PHONY: api web migrate test lint
 
 api:
 	cd apps/api && uv run uvicorn app.main:app --reload
 
+web:
+	npm run dev
+
 migrate:
-	uv run --project apps/api alembic upgrade head
-
-revision:
-	uv run --project apps/api alembic revision --autogenerate -m "$(m)"
-
-downgrade:
-	uv run --project apps/api alembic downgrade -1
+	cd apps/api && uv run alembic upgrade head
 
 test:
-	uv run --project apps/api pytest
-
-format:
-	uv run --project apps/api ruff format .
+	cd apps/api && uv run pytest
 
 lint:
-	uv run --project apps/api ruff check .
-
-docker-up:
-	docker compose up -d
-
-docker-down:
-	docker compose down
+	cd apps/api && uv run ruff check .

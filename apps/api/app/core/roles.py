@@ -3,9 +3,5 @@ ADMIN = "ADMIN"
 ACCOUNTANT = "ACCOUNTANT"
 VIEWER = "VIEWER"
 
-ROLES = [
-    OWNER,
-    ADMIN,
-    ACCOUNTANT,
-    VIEWER,
-]
+# A viewer can read everything in the organisation but change nothing.
+CAN_WRITE = {OWNER, ADMIN, ACCOUNTANT}

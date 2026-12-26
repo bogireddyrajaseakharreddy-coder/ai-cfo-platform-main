@@ -1,119 +1,46 @@
-from decimal import Decimal
+import logging
 
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.customers.repository import (
-    count_customers,
-)
+from app.agents.graph import assistant
+from app.agents.providers import NotConfigured, get_model
+from app.auth.access import Access
 
-from app.invoices.repository import (
-    count_invoices,
-    total_revenue,
-    total_outstanding,
-    unpaid_invoices,
-)
-
-from app.payments.repository import (
-    count_payments,
-    total_payments,
-)
+router = APIRouter(prefix="/assistant", tags=["Assistant"])
+log = logging.getLogger(__name__)
 
 
-def get_business_summary(
-    db: Session,
-    organization_id: int,
-) -> dict:
+class Question(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
 
-    return {
-        "customers": count_customers(db),
-        "invoices": count_invoices(db),
-        "payments": count_payments(db),
-        "revenue": str(
-            total_revenue(
-                db,
-                organization_id,
-            )
-        ),
-        "outstanding": str(
-            total_outstanding(
-                db,
-                organization_id,
-            )
-        ),
-    }
+    organization_id: int
+    question: str = Field(min_length=1, max_length=1000)
 
 
-def get_revenue(
-    db: Session,
-    organization_id: int,
-) -> Decimal:
-
-    return total_revenue(
-        db,
-        organization_id,
-    )
+class Answer(BaseModel):
+    answer: str
+    role: str
+    source: str
 
 
-def get_customer_count(
-    db: Session,
-) -> int:
-
-    return count_customers(db)
-
-
-def get_invoice_count(
-    db: Session,
-) -> int:
-
-    return count_invoices(db)
-
-
-def get_payment_count(
-    db: Session,
-) -> int:
-
-    return count_payments(db)
-
-
-def get_payment_total(
-    db: Session,
-    organization_id: int,
-) -> Decimal:
-
-    return total_payments(
-        db,
-        organization_id,
-    )
-
-
-def get_outstanding_amount(
-    db: Session,
-    organization_id: int,
-) -> Decimal:
-
-    return total_outstanding(
-        db,
-        organization_id,
-    )
-
-
-def get_unpaid_invoices(
-    db: Session,
-    organization_id: int,
-):
-
-    invoices = unpaid_invoices(
-        db,
-        organization_id,
-    )
-
-    return [
-        {
-            "invoice_number": invoice.invoice_number,
-            "customer_id": invoice.customer_id,
-            "total": str(invoice.total),
-            "status": invoice.status,
-            "due_date": str(invoice.due_date),
-        }
-        for invoice in invoices
-    ]
+@router.post("", response_model=Answer)
+def ask(request: Question, access: Access):
+    access.organization(request.organization_id)
+    try:
+        model = get_model()
+    except NotConfigured:
+        raise HTTPException(503, "The assistant is not set up. Add a Gemini API key to use it") from None
+    try:
+        result = assistant.invoke(
+            {
+                "question": request.question,
+                "organization_id": request.organization_id,
+                "db": access.db,
+                "model": model,
+            }
+        )
+    except Exception:
+        log.exception("Assistant failed")
+        raise HTTPException(502, "The assistant could not answer. Please try again") from None
+    return Answer(answer=result["answer"], role=result["role"], source=result["tool"])

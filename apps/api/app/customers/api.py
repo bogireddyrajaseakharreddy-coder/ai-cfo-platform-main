@@ -1,39 +1,30 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
+from sqlalchemy import select
 
-from app.db.session import get_db
+from app.auth.access import Access
+from app.customers.model import Customer
 from app.customers.schema import CustomerCreate, CustomerResponse
-from app.customers.service import (
-    create_new_customer,
-    fetch_customer,
-    fetch_customers,
-)
-
-from app.auth.dependency import get_current_user
-from app.users.schema import UserResponse
-from app.users.model import User
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
 
-@router.post("/", response_model=CustomerResponse)
-def create_customer(customer: CustomerCreate, db: Session = Depends(get_db)):
-    # Pass the plaintext password from the schema to your service layer
-    return create_new_customer(db, customer.organization_id, customer.name, customer.email, customer.phone, customer.address)
+@router.post("", response_model=CustomerResponse, status_code=201)
+def create_customer(request: CustomerCreate, access: Access):
+    access.organization(request.organization_id, write=True)
+    customer = Customer(**request.model_dump())
+    access.db.add(customer)
+    access.db.commit()
+    return customer
 
 
-@router.get("/me", response_model=UserResponse)
-def get_me(
-    current_user: User = Depends(get_current_user),
-):
-    return current_user
+@router.get("", response_model=list[CustomerResponse])
+def list_customers(organization_id: int, access: Access):
+    access.organization(organization_id)
+    return access.db.scalars(
+        select(Customer).where(Customer.organization_id == organization_id).order_by(Customer.name, Customer.id)
+    ).all()
+
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
-def get_customer(customer_id: int, db: Session = Depends(get_db)):
-    return fetch_customer(db, customer_id)
-
-
-@router.get("/", response_model=list[CustomerResponse])
-def list_customers(db: Session = Depends(get_db)):
-    return fetch_customers(db)
-
+def get_customer(customer_id: int, access: Access):
+    return access.record(Customer, customer_id, "Customer")

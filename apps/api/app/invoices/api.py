@@ -1,104 +1,35 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from app.db.session import get_db
+from app.auth.access import Access
+from app.invoices.model import Invoice
+from app.invoices.schema import InvoiceCreate, InvoiceResponse
+from app.invoices.service import cancel, create, list_invoices, send, show_one
 
-from app.invoices.schema import (
-    InvoiceCreate,
-    InvoiceUpdate,
-    InvoiceResponse,
-)
-
-from app.invoices.service import (
-    create,
-    get,
-    list_all,
-    update,
-    delete,
-)
-
-router = APIRouter(
-    prefix="/invoices",
-    tags=["Invoices"],
-)
+router = APIRouter(prefix="/invoices", tags=["Invoices"])
 
 
-@router.post(
-    "",
-    response_model=InvoiceResponse,
-)
-def create_invoice(
-    request: InvoiceCreate,
-    db: Session = Depends(get_db),
-):
-    return create(
-        db,
-        request,
-    )
+@router.post("", response_model=InvoiceResponse, status_code=201)
+def create_invoice(request: InvoiceCreate, access: Access):
+    access.organization(request.organization_id, write=True)
+    return create(access.db, request, access.user.id)
 
 
-@router.get(
-    "",
-    response_model=list[InvoiceResponse],
-)
-def get_invoices(
-    db: Session = Depends(get_db),
-):
-    return list_all(
-        db,
-    )
+@router.get("", response_model=list[InvoiceResponse])
+def get_invoices(organization_id: int, access: Access):
+    access.organization(organization_id)
+    return list_invoices(access.db, organization_id)
 
 
-@router.get(
-    "/{invoice_id}",
-    response_model=InvoiceResponse,
-)
-def get_invoice(
-    invoice_id: int,
-    db: Session = Depends(get_db),
-):
-    invoice = get(
-        db,
-        invoice_id,
-    )
-
-    if invoice is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Invoice not found",
-        )
-
-    return invoice
+@router.get("/{invoice_id}", response_model=InvoiceResponse)
+def get_invoice(invoice_id: int, access: Access):
+    return show_one(access.db, access.record(Invoice, invoice_id, "Invoice"))
 
 
-@router.put(
-    "/{invoice_id}",
-    response_model=InvoiceResponse,
-)
-def update_invoice(
-    invoice_id: int,
-    request: InvoiceUpdate,
-    db: Session = Depends(get_db),
-):
-    return update(
-        db,
-        invoice_id,
-        request,
-    )
+@router.post("/{invoice_id}/send", response_model=InvoiceResponse)
+def send_invoice(invoice_id: int, access: Access):
+    return send(access.db, access.record(Invoice, invoice_id, "Invoice", write=True, lock=True), access.user.id)
 
 
-@router.delete(
-    "/{invoice_id}",
-)
-def delete_invoice(
-    invoice_id: int,
-    db: Session = Depends(get_db),
-):
-    delete(
-        db,
-        invoice_id,
-    )
-
-    return {
-        "message": "Invoice deleted successfully",
-    }
+@router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
+def cancel_invoice(invoice_id: int, access: Access):
+    return cancel(access.db, access.record(Invoice, invoice_id, "Invoice", write=True, lock=True), access.user.id)

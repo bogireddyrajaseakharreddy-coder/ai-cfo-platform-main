@@ -1,145 +1,85 @@
+from decimal import Decimal
+
 from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.customers.repository import get_by_id as get_customer_by_id
-from app.invoices.repository import get_by_id as get_invoice_by_id
-
+from app.accounts.constants import ACCOUNTS_RECEIVABLE, BANK, CASH
+from app.core.enums import InvoiceStatus, PaymentMethod, PaymentStatus
+from app.invoices.model import Invoice
+from app.invoices.service import UNPAID, ZERO, next_number, paid_by_invoice
+from app.journal_entries.service import post, reverse_source
 from app.payments.model import Payment
-
-from app.payments.repository import (
-    create as repository_create,
-    delete as repository_delete,
-    get_by_id,
-    get_by_payment_number,
-    list_all as repository_list_all,
-    update as repository_update,
-)
-
-from app.payments.schema import (
-    PaymentCreate,
-    PaymentUpdate,
-)
+from app.payments.schema import PaymentCreate
 
 
-def create(
-    db: Session,
-    request: PaymentCreate,
-):
-    customer = get_customer_by_id(
-        db,
-        request.customer_id,
-    )
+def set_status(invoice: Invoice, paid: Decimal) -> None:
+    if paid <= 0:
+        invoice.status = InvoiceStatus.SENT
+    elif paid < invoice.total:
+        invoice.status = InvoiceStatus.PARTIALLY_PAID
+    else:
+        invoice.status = InvoiceStatus.PAID
 
-    if customer is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Customer not found",
-        )
 
-    if request.invoice_id is not None:
-        invoice = get_invoice_by_id(
-            db,
-            request.invoice_id,
-        )
-
-        if invoice is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Invoice not found",
-            )
-
-    existing = get_by_payment_number(
-        db,
-        request.payment_number,
-    )
-
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Payment number already exists",
-        )
-
+def create(db: Session, invoice: Invoice, request: PaymentCreate, user_id: int) -> Payment:
+    """The invoice row is locked, so two payments cannot both use the same balance."""
+    if invoice.status not in UNPAID:
+        raise HTTPException(409, "Only an issued, unpaid invoice can take a payment")
+    paid = paid_by_invoice(db, [invoice.id]).get(invoice.id, ZERO)
+    if request.amount > invoice.total - paid:
+        raise HTTPException(422, f"Only {invoice.total - paid} is outstanding on this invoice")
     payment = Payment(
-        organization_id=request.organization_id,
-        customer_id=request.customer_id,
-        invoice_id=request.invoice_id,
-        payment_number=request.payment_number,
-        payment_date=request.payment_date,
-        amount=request.amount,
-        payment_method=request.payment_method,
-        reference=request.reference,
-        notes=request.notes,
+        **request.model_dump(),
+        organization_id=invoice.organization_id,
+        customer_id=invoice.customer_id,
+        payment_number=next_number(db, Payment, Payment.payment_number, invoice.organization_id, "PAY"),
+        status=PaymentStatus.COMPLETED,
+        created_by=user_id,
     )
-
-    return repository_create(
+    db.add(payment)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Another payment was saved at the same time. Please try again") from None
+    set_status(invoice, paid + request.amount)
+    post(
         db,
-        payment,
+        organization_id=invoice.organization_id,
+        user_id=user_id,
+        entry_date=request.payment_date,
+        source=f"payment:{payment.id}",
+        reference=payment.payment_number,
+        description=f"Payment for {invoice.invoice_number}",
+        lines=[
+            (CASH if request.payment_method == PaymentMethod.CASH else BANK, request.amount, ZERO),
+            (ACCOUNTS_RECEIVABLE, ZERO, request.amount),
+        ],
     )
+    db.commit()
+    return payment
 
 
-def get(
-    db: Session,
-    payment_id: int,
-):
-    return get_by_id(
-        db,
-        payment_id,
-    )
+def cancel(db: Session, invoice: Invoice, payment: Payment, user_id: int) -> Payment:
+    db.refresh(payment)
+    if payment.status == PaymentStatus.CANCELLED:
+        raise HTTPException(409, "This payment is already cancelled")
+    payment.status = PaymentStatus.CANCELLED
+    payment.updated_by = user_id
+    db.flush()
+    set_status(invoice, paid_by_invoice(db, [invoice.id]).get(invoice.id, ZERO))
+    reverse_source(db, payment.organization_id, f"payment:{payment.id}", user_id)
+    db.commit()
+    return payment
 
 
-def list_all(
-    db: Session,
-):
-    return repository_list_all(
-        db,
-    )
-
-
-def update(
-    db: Session,
-    payment_id: int,
-    request: PaymentUpdate,
-):
-    payment = get_by_id(
-        db,
-        payment_id,
-    )
-
-    if payment is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Payment not found",
+def list_payments(db: Session, organization_id: int) -> list[Payment]:
+    return list(
+        db.scalars(
+            select(Payment)
+            .where(Payment.organization_id == organization_id)
+            .order_by(Payment.payment_date.desc(), Payment.id.desc())
         )
-
-    payment.payment_date = request.payment_date
-    payment.amount = request.amount
-    payment.payment_method = request.payment_method
-    payment.reference = request.reference
-    payment.notes = request.notes
-    payment.status = request.status
-
-    return repository_update(
-        db,
-        payment,
-    )
-
-
-def delete(
-    db: Session,
-    payment_id: int,
-):
-    payment = get_by_id(
-        db,
-        payment_id,
-    )
-
-    if payment is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Payment not found",
-        )
-
-    repository_delete(
-        db,
-        payment,
     )

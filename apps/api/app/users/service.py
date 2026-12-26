@@ -1,25 +1,18 @@
+from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-# Import the password hashing utility you created earlier
 from app.auth.security import hash_password
-from app.users.repository import (
-    create_user,
-    get_user,
-    get_users,
-)
+from app.users.model import User
+from app.users.schema import UserCreate
 
 
-def create_new_user(db: Session, email: str, full_name: str | None, password: str):
-    # Hash the plaintext password securely before sending it to the database
-    hashed_password = hash_password(password)
-    
-    # Pass the hash down to the repository layer
-    return create_user(db, email, full_name, hashed_password)
-
-
-def fetch_user(db: Session, user_id: int):
-    return get_user(db, user_id)
-
-
-def fetch_users(db: Session):
-    return get_users(db)
+def create(db: Session, request: UserCreate) -> User:
+    user = User(email=request.email, full_name=request.full_name, password_hash=hash_password(request.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This email already has an account") from None
+    return user

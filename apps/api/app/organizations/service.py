@@ -1,68 +1,34 @@
 import re
+import secrets
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-
-from app.organizations.repository import (
-    create_organization,
-    get_organization,
-    list_organizations,
-)
-
-from app.organization_members.repository import create_member
-from app.accounts.service import create_default_accounts
-
-def slugify(text: str) -> str:
-    return re.sub(
-        r"[^a-z0-9]+",
-        "-",
-        text.lower(),
-    ).strip("-")
+from app.accounts.default_accounts import DEFAULT_ACCOUNTS
+from app.accounts.model import Account
+from app.core.roles import OWNER
+from app.organization_members.model import OrganizationMember
+from app.organizations.model import Organization
 
 
-def create(
-    db: Session,
-    name: str,
-    user_id: int,
-):
-    slug = slugify(name)
-
-    organization = create_organization(
-        db=db,
-        name=name,
-        slug=slug,
-    )
-    
-
-    create_member(
-        db=db,
-        organization_id=organization.id,
-        user_id=user_id,
-        role="OWNER",
-    )
-
-    create_default_accounts(
-        db=db,
-        organization_id=organization.id,
-    )
-
+def create(db: Session, name: str, user_id: int) -> Organization:
+    """Create the organisation, its owner and its default accounts together."""
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "organisation"
+    organization = Organization(name=name, slug=f"{base}-{secrets.token_hex(4)}")
+    db.add(organization)
+    db.flush()
+    db.add(OrganizationMember(organization_id=organization.id, user_id=user_id, role=OWNER))
+    db.add_all(Account(organization_id=organization.id, **item) for item in DEFAULT_ACCOUNTS)
+    db.commit()
     return organization
 
-def list_all(
-    db,
-    user_id: int,
-):
-    return list_organizations(
-        db,
-        user_id,
-    )
 
-
-def get_by_id(
-    db: Session,
-    organization_id: int,
-):
-    return get_organization(
-        db,
-        organization_id,
+def list_for_user(db: Session, user_id: int) -> list[Organization]:
+    return list(
+        db.scalars(
+            select(Organization)
+            .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
+            .where(OrganizationMember.user_id == user_id)
+            .order_by(Organization.name, Organization.id)
+        )
     )

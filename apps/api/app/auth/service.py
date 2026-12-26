@@ -1,22 +1,12 @@
-from app.auth.repository import get_user_by_email
-from app.auth.security import (
-    create_access_token,
-    verify_password,
-)
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth.security import create_access_token, verify_password
+from app.users.model import User
 
 
-def login(email: str, password: str):
-    user = get_user_by_email(email)
-
-    if user is None:
+def login(db: Session, email: str, password: str) -> str | None:
+    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None or not verify_password(password, user.password_hash):
         return None
-
-    if not verify_password(password, user.password_hash):
-        return None
-
-    token = create_access_token(user.email)
-
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-    }
+    return create_access_token(user.email)

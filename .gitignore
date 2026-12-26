@@ -45,3 +45,5 @@ build/
 
 # Docker
 *.pid
+
+*.tsbuildinfo

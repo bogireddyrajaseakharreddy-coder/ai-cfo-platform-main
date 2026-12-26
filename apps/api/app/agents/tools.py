@@ -1,112 +1,26 @@
-from decimal import Decimal
-from sqlalchemy.orm import Session
+"""The only things the assistant can do. Every tool reads, none can change data.
 
-from app.customers.repository import count_customers
-from app.invoices.repository import (
-    count_invoices,
-    total_revenue,
-    total_outstanding,
-    unpaid_invoices,
-)
-from app.payments.repository import (
-    count_payments,
-    total_payments,
-)
-
-# -----------------------------
-# BUSINESS SUMMARY
-# -----------------------------
-def get_business_summary(
-    db: Session,
-    organization_id: int,
-) -> dict:
-
-    return {
-        "customers": count_customers(db, organization_id),
-        "invoices": count_invoices(db, organization_id),
-        "payments": count_payments(db, organization_id),
-        "revenue": float(total_revenue(db, organization_id)),
-        "outstanding": float(total_outstanding(db, organization_id)),
-    }
+The organisation always comes from the signed-in request, never from the model.
+"""
+from app.accounts.service import list_with_balances
+from app.dashboard.service import summary
+from app.invoices.service import list_invoices
 
 
-# -----------------------------
-# REVENUE
-# -----------------------------
-def get_revenue(
-    db: Session,
-    organization_id: int,
-) -> float:
-
-    return float(total_revenue(db, organization_id))
+def business_summary(db, organization_id: int) -> dict:
+    return summary(db, organization_id).model_dump(mode="json")
 
 
-# -----------------------------
-# COUNTERS
-# -----------------------------
-def get_customer_count(
-    db: Session,
-    organization_id: int,
-) -> int:
-
-    return count_customers(db, organization_id)
+def unpaid_invoices(db, organization_id: int) -> list[dict]:
+    fields = {"invoice_number", "customer_id", "due_date", "status", "total", "outstanding"}
+    return [i.model_dump(mode="json", include=fields) for i in list_invoices(db, organization_id) if i.outstanding > 0]
 
 
-def get_invoice_count(
-    db: Session,
-    organization_id: int,
-) -> int:
-
-    return count_invoices(db, organization_id)
-
-
-def get_payment_count(
-    db: Session,
-    organization_id: int,
-) -> int:
-
-    return count_payments(db, organization_id)
-
-
-# -----------------------------
-# PAYMENTS
-# -----------------------------
-def get_payment_total(
-    db: Session,
-    organization_id: int,
-) -> float:
-
-    return float(total_payments(db, organization_id))
-
-
-# -----------------------------
-# OUTSTANDING
-# -----------------------------
-def get_outstanding_amount(
-    db: Session,
-    organization_id: int,
-) -> float:
-
-    return float(total_outstanding(db, organization_id))
-
-
-# -----------------------------
-# UNPAID INVOICES
-# -----------------------------
-def get_unpaid_invoices(
-    db: Session,
-    organization_id: int,
-):
-
-    invoices = unpaid_invoices(db, organization_id)
-
+def account_balances(db, organization_id: int) -> list[dict]:
     return [
-        {
-            "invoice_number": i.invoice_number,
-            "customer_id": i.customer_id,
-            "total": float(i.total),
-            "status": str(i.status),
-            "due_date": i.due_date.isoformat(),
-        }
-        for i in invoices
+        a.model_dump(mode="json", include={"code", "name", "type", "balance"})
+        for a in list_with_balances(db, organization_id)
     ]
+
+
+TOOLS = {f.__name__: f for f in (business_summary, unpaid_invoices, account_balances)}
